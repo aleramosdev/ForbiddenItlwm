@@ -217,12 +217,14 @@ fi
 head1 "3. Wi-Fi driver"
 KEXTS=$(kmutil showloaded --list-only 2>/dev/null | awk '{print $6, $7}')
 kext_version() { printf '%s\n' "$KEXTS" | awk -v id="$1" '$1 == id { gsub(/[()]/, "", $2); print $2; exit }'; }
-FORBIDDEN=$(kext_version org.forbiddenitlwm.ForbiddenItlwm)
+# com.retropineaple.* from the release after 0.7.0-beta.3; org.forbiddenitlwm.* up to 0.7.0-beta.3.
+FORBIDDEN=$(kext_version com.retropineaple.ForbiddenItlwm)
+[ -z "$FORBIDDEN" ] && FORBIDDEN=$(kext_version org.forbiddenitlwm.ForbiddenItlwm)
 AIRPORT=$(kext_version com.zxystd.AirportItlwm)
 ITLWM=$(kext_version com.zxystd.itlwm)
 # kmutil doesn't list it on every machine (#73, macOS 26.7.4 RC); the driver's own registry entry still shows it.
 FORBIDDEN_IOREG=""
-if [ -z "$FORBIDDEN" ] && ioreg -l -w0 2>/dev/null | grep -q '"CFBundleIdentifier" = "org.forbiddenitlwm.ForbiddenItlwm"'; then
+if [ -z "$FORBIDDEN" ] && ioreg -l -w0 2>/dev/null | grep -q -E '"CFBundleIdentifier" = "(com\.retropineaple|org\.forbiddenitlwm)\.ForbiddenItlwm"'; then
     FORBIDDEN_IOREG=1
 fi
 if [ -n "$FORBIDDEN_IOREG" ]; then
@@ -279,7 +281,8 @@ else
 fi
 IBTFW=$(kext_version com.zxystd.IntelBluetoothFirmware)
 BTFIX=$(kext_version as.acidanthera.BlueToolFixup)
-BTLEADV=$(kext_version org.forbiddenitlwm.BTLEAdvFixup)
+BTLEADV=$(kext_version com.retropineaple.BTLEAdvFixup)
+[ -z "$BTLEADV" ] && BTLEADV=$(kext_version org.forbiddenitlwm.BTLEAdvFixup)
 [ -z "$BTLEADV" ] && BTLEADV=$(kext_version org.itlwmawdl.BTLEAdvFixup)
 IBTPATCH=$(kext_version com.zxystd.IntelBTPatcher)
 LILU=$(kext_version as.vit9696.Lilu)
