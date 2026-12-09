@@ -35,6 +35,7 @@ our @KNOWN = (
     ['tahoe', 'randomAddress', 'randomAddressFind2673', '83b83403000003772a31ffe81e6cceff', '83b83403000003772a90909090909090'],
     ['tahoe', 'extendedConnection', 'extendedConnectionFind2673', '0fb6bd5effffffe8ab9ecfff', 'bf010000009090e8ab9ecfff'],
     ['tahoe', 'extendedConnection', 'extendedConnectionFind2672', '0fb6f8410fb6f4e886a0cfff0fb6bd76ffffffe81f3ad1ff488d05f91964004c8b20', '0fb6f8410fb6f4e886a0cfffbf010000009090e81f3ad1ff488d05f91964004c8b20'],
+    ['tahoe', 'advertisingSets', 'advertisingSetsFind', 'a80000000405e98e0100004585f6746ae815c20300488b084889c7ff9188010000', 'a80000000405e98e0100004585f69090e815c20300488b084889c7ff9188010000'],
     ['tahoe', 'localKeys', 'localKeysFind', '488d75b1410fb6cf488d7dac4c89e2e8f2d4ffff', '488d75b131c99090488d7dac4c89e2e8f2d4ffff'],
     ['tahoe', 'irkAdd', 'irkAddFind2671', '488b052e2f94004885c07413', '488d050829fcff4885c07413'],
     ['tahoe', 'irkRemove', 'irkRemoveFind2671', '488b05b42e94004885c07417', '488d05df2afcff4885c07417'],
@@ -68,6 +69,7 @@ our @KNOWN = (
     ['sequoia', 'extendedConnection', 'extendedConnectionFind157', '0fb6bd5effffffe820d0d3ff', 'bf010000009090e820d0d3ff'],
     ['sequoia', 'randomAddress', 'randomAddressFind1573', '83b8f802000003772331ffe87dadd2ff', '83b8f802000003772390909090909090'],
     ['sequoia', 'extendedConnection', 'extendedConnectionFind1573', '0fb6bd5effffffe824d1d3ff', 'bf010000009090e824d1d3ff'],
+    ['sequoia', 'advertisingSets', 'advertisingSetsFind', '448bb7f80200004181fed00700007222b0044181fea00f00000f828d000000418d8e78ecffffb00881f9e9030000735beb7a4585f67454', '448bb7f80200004181fed00700007222b0044181fea00f00000f828d000000418d8e78ecffffb00881f9e9030000735beb7a4585f69090'],
     ['sonoma', 'irkVscPort0', 'irkVscPort0Find', '4c8d25906969004d8b3c244c89ff31f6e89a79460084c074354489f6e8a6eeffff4c8d45b041c7000201220849894004488d3d00a8d3ff488d0d895056004c89fe31d241b90c000000e8eb734600', '4585f6751066c783720100000101c68374010000014c8d257b6969004d8b3c2490909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090'],
     ['sonoma', 'irkVscPort1', 'irkVscPort1Find', '4c8d25706c69004d8b3c244c89ff31f6e8fa7b460084c074354489f6e8a6eeffff4c8d45b041c7000201220849894004488d3de0aad3ff488d0d695356004c89fe31d241b90c000000e84b764600', '4585f6751066c783720100000101c68374010000014c8d255b6c69004d8b3c2490909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090'],
     ['sonoma', 'localKeys', 'localKeysFind', '8b45a80fb6c8488d7dac4989d8e845d5ffff', '8b45a831c990488d7dac4989d8e845d5ffff'],
@@ -84,6 +86,7 @@ our @KNOWN = (
     ['sonoma', 'dupFilter', 'dupFilterFind', '80bd04feffff00750d80bd10feffff00740431c0eb0a8b8504feffff34018803884303', '8b8504feffff34018803c6430300eb13740431c0eb0a8b8504feffff34018803884303'],
     ['sonoma', 'randomAddress', 'randomAddressFind1487', '83b8c402000003772331ffe800a6d6ff', '83b8c402000003772390909090909090'],
     ['sonoma', 'extendedConnection', 'extendedConnectionFind1487', '0fb6bd6effffffe8ccc0d7ff', 'bf010000009090e8ccc0d7ff'],
+    ['sonoma', 'advertisingSets', 'advertisingSetsFind', '448bb7c40200004181fed0070000720db0044181fea00f0000734deb7a4585f67446', '448bb7c40200004181fed0070000720db0044181fea00f0000734deb7a4585f69090'],
 );
 # END GENERATED PATTERNS
 
@@ -466,7 +469,9 @@ if (!defined $bt) {
         dupFilter          => qr/\x41\xf6\xc6\x01\x75.\xf6\x85....\x01\x74.\x45\x31\xf6\xeb.\x41\xf6\xd6\x41\x80\xe6\x01\x45\x88\x75\x00\x45\x88\x75\x03|\x31\xc0\xeb.\x8b\x85....\x34\x01\x41?\x88.\x41?\x88.\x03/s,
     );
     $shape{scanning} = $shape{advertising};
-    for my $site (qw(advertising scanning randomAddress extendedConnection dupFilter)) {
+    # The advertising set count query: chipset compared with 2000, later "test r14d,r14d; je" for chipset 0.
+    $shape{advertisingSets} = qr/\x41\x81\xfe\xd0\x07\x00\x00\x72.(?:\xb0\x04|\x41\x81\xfe\x9f\x0f)/s;
+    for my $site (qw(advertising scanning randomAddress extendedConnection dupFilter advertisingSets)) {
         my @hits;
         my $count = sub { my ($p) = @_; my ($n, $pos, $at) = (0, 0, -1);
                           while (($pos = index($bt, $p, $pos)) >= 0) { $n++; $at = $pos; $pos++; } return ($n, $at); };
