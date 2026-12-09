@@ -95,12 +95,14 @@ int main() {
         uint8_t s = 0xff;
         // Nothing pending: a resolving-list completion this didn't ask for is ignored, no marker to take.
         assert(noteIrkCommandCompletion(q, addRefused, 6) == -1 && !takeIrkMarker(q, s));
+        assert(!irkWantsEvents(q));                                     // reads pass through untouched (#62)
         // Command answered before the sender got back from sendExtra: the reserved slot still gets it.
         IrkMarkerSlot a = reserveIrkMarker(q, true);
-        assert(a.index >= 0 && q.count == 1);
+        assert(a.index >= 0 && q.count == 1 && irkWantsEvents(q));    // reserved before the command goes out
         assert(noteIrkCommandCompletion(q, enableOk, 6) == -1);       // 0x202d's completion isn't the add's
         assert(noteIrkCommandCompletion(q, addRefused, 6) == 0x0c);
         assert(takeIrkMarker(q, s) && s == 0x0c && q.refused == 1 && q.missed == 0 && q.count == 0);
+        assert(!irkWantsEvents(q));                                     // answered: back to passing reads through
         // Two in flight, answered in order: each slot gets its own command's status.
         a = reserveIrkMarker(q, true);
         IrkMarkerSlot b = reserveIrkMarker(q, true);

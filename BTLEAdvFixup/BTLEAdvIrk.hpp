@@ -180,6 +180,12 @@ inline int noteIrkCommandCompletion(IrkMarkerQueue &q, const uint8_t *event, siz
     return -1;
 }
 
+// Whether an event read needs looking at for -btleadvirklist. Every slot is reserved before its command goes out and
+// leaves the queue only when its marker's completion arrives, so with the queue empty no event can be an answer this
+// waits for, and the read passes through without its buffer being touched (#62: with the flag on, every Bluetooth
+// event used to be wired, copied and checked, also with no IRK command anywhere near).
+inline bool irkWantsEvents(const IrkMarkerQueue &q) { return q.count != 0; }
+
 // The marker's completion arrived: the oldest slot's answer, removed from the queue. False if none is pending.
 inline bool takeIrkMarker(IrkMarkerQueue &q, uint8_t &status) {
     if (!q.count)

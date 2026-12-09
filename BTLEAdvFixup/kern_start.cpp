@@ -687,6 +687,22 @@ static void noteChanged(const char *key, uint32_t value, uint32_t &seen) {
 static void rewriteCompletion(void *owner, void *parameter, IOReturn status, uint32_t bytesTransferred) {
     auto *delayed = static_cast<DelayedCompletion *>(owner);
     IOMemoryDescriptor *buffer = delayed->buffer;
+    // -btleadvirklist wraps every read, since one submitted before an IRK command can carry its answer, but only
+    // looks at the event while one of its commands waits (BTLEAdv::irkWantsEvents, #62). Otherwise, unless the
+    // LE Data Length fix asked for this read, it passes through untouched: no prepare(), no copy, no lock held longer.
+    bool look = delayed->lengthWrapped;
+    if (!look && patchIrkList && status == kIOReturnSuccess && lengthLock) {
+        IOSimpleLockLock(lengthLock);
+        look = BTLEAdv::irkWantsEvents(irkQueue);
+        IOSimpleLockUnlock(lengthLock);
+    }
+    if (!look) {
+        const IOUSBHostCompletion original = delayed->original;
+        IOFree(delayed, sizeof(*delayed));
+        if (original.action)
+            original.action(original.owner, parameter, status, bytesTransferred);
+        return;
+    }
     // readBytes() and writeBytes() need the descriptor wired, and only a hold this call took is known to
     // be there: touching a buffer this call couldn't prepare panics with "IOGMD: not wired for the
     // IODMACommand" (PR #61). Before, a refused prepare() was assumed to mean "already prepared on
