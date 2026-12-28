@@ -27289,6 +27289,8 @@ iwx_start(struct _ifnet *ifp)
         XYLog("%s: iwx_start runAction ret=0x%x\n", DEVNAME(sc), ret);
 }
 
+static void p2pRingsFreeLocked();
+
 void ItlIwx::
 iwx_stop(struct _ifnet *ifp)
 {
@@ -27359,6 +27361,7 @@ iwx_stop(struct _ifnet *ifp)
     awdlSchedHandleAdded = false;
     p2pMgmtQueue = -1;
     p2pDataQueue = -1;
+    p2pRingsFreeLocked();
     awdlSchedSpActive = false;
     awdlSchedSpAwaitStart = false;
     for (unsigned sidx = 0; sidx < ItlAWDL::kMaxPeerSlots; ++sidx) {
@@ -31305,10 +31308,16 @@ p2pTeardownLocked(struct iwx_softc *sc)
                 ? iwx_send_cmd_pdu(sc, IWX_REMOVE_STA, 0, sizeof(rm), &rm)
                 : 0;
             if (gen == sc->sc_generation && !flushErr && !rmErr) {
-                if (p2pMgmtQueue >= 0 && p2pMgmtQueue < int(nitems(sc->txq)))
+                if (p2pMgmtQueue >= 0 && p2pMgmtQueue < int(nitems(sc->txq))) {
                     iwx_reset_tx_ring(sc, &sc->txq[p2pMgmtQueue]);
-                if (p2pDataQueue >= 0 && p2pDataQueue < int(nitems(sc->txq)))
+                    if (p2pMgmtQueue > IWX_QID_MGMT)
+                        iwx_free_tx_ring(sc, &sc->txq[p2pMgmtQueue]);
+                }
+                if (p2pDataQueue >= 0 && p2pDataQueue < int(nitems(sc->txq))) {
                     iwx_reset_tx_ring(sc, &sc->txq[p2pDataQueue]);
+                    if (p2pDataQueue > IWX_QID_MGMT)
+                        iwx_free_tx_ring(sc, &sc->txq[p2pDataQueue]);
+                }
                 p2pMgmtQueue = -1;
                 p2pDataQueue = -1;
             } else if (gen != sc->sc_generation) {

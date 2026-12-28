@@ -229,20 +229,20 @@ IOReturn ItlP2PUserClient::externalMethod(uint32_t selector, IOExternalMethodArg
         return ret;
     }
     case kItlP2PSelectorTxMgmt: {
-        if (!fService->claimOwner(this))
-            return kIOReturnExclusiveAccess;
         if (!arguments->structureInput || arguments->structureInputSize != sizeof(ItlP2PFrame))
             return kIOReturnBadArgument;
         const auto *frame = static_cast<const ItlP2PFrame *>(arguments->structureInput);
         if (frame->abi_version != ITL_P2P_ABI_VERSION || frame->length < 24 || frame->length > ITL_P2P_MAX_FRAME_LEN)
             return kIOReturnBadArgument;
+        if (!fService->claimOwner(this))
+            return kIOReturnExclusiveAccess;
         return hal->p2pTxMgmt(frame);
     }
     case kItlP2PSelectorRxMgmt: {
-        if (!fService->claimOwner(this))
-            return kIOReturnExclusiveAccess;
         if (!arguments->structureOutput || arguments->structureOutputSize < sizeof(ItlP2PFrame))
             return kIOReturnBadArgument;
+        if (!fService->claimOwner(this))
+            return kIOReturnExclusiveAccess;
         auto *out = static_cast<ItlP2PFrame *>(arguments->structureOutput);
         memset(out, 0, sizeof(*out));
         out->abi_version = ITL_P2P_ABI_VERSION;
@@ -250,43 +250,43 @@ IOReturn ItlP2PUserClient::externalMethod(uint32_t selector, IOExternalMethodArg
         return hal->p2pRxMgmt(out);
     }
     case kItlP2PSelectorConnectGO: {
-        if (!fService->claimOwner(this))
-            return kIOReturnExclusiveAccess;
         if (!arguments->structureInput || arguments->structureInputSize != sizeof(ItlP2PConnectGORequest))
             return kIOReturnBadArgument;
         const auto *req = static_cast<const ItlP2PConnectGORequest *>(arguments->structureInput);
         if (req->abi_version != ITL_P2P_ABI_VERSION || req->ssid_len > ITL_P2P_MAX_SSID_LEN)
             return kIOReturnBadArgument;
+        if (!fService->claimOwner(this))
+            return kIOReturnExclusiveAccess;
         IOReturn ret = hal->p2pConnectGO(req);
         if (ret != kIOReturnSuccess)
             (void)fService->releaseOwner(this);
         return ret;
     }
     case kItlP2PSelectorInstallKey: {
-        if (!fService->claimOwner(this))
-            return kIOReturnExclusiveAccess;
         if (!arguments->structureInput || arguments->structureInputSize != sizeof(ItlP2PKeyRequest))
             return kIOReturnBadArgument;
         const auto *req = static_cast<const ItlP2PKeyRequest *>(arguments->structureInput);
         if (req->abi_version != ITL_P2P_ABI_VERSION || req->key_len != 16)
             return kIOReturnBadArgument;
+        if (!fService->claimOwner(this))
+            return kIOReturnExclusiveAccess;
         return hal->p2pInstallKey(req);
     }
     case kItlP2PSelectorTxData: {
-        if (!fService->claimOwner(this))
-            return kIOReturnExclusiveAccess;
         if (!arguments->structureInput || arguments->structureInputSize != sizeof(ItlP2PFrame))
             return kIOReturnBadArgument;
         const auto *frame = static_cast<const ItlP2PFrame *>(arguments->structureInput);
         if (frame->abi_version != ITL_P2P_ABI_VERSION || frame->length < 14 || frame->length > 1536)
             return kIOReturnBadArgument;
+        if (!fService->claimOwner(this))
+            return kIOReturnExclusiveAccess;
         return hal->p2pTxData(frame);
     }
     case kItlP2PSelectorRxData: {
-        if (!fService->claimOwner(this))
-            return kIOReturnExclusiveAccess;
         if (!arguments->structureOutput || arguments->structureOutputSize < sizeof(ItlP2PFrame))
             return kIOReturnBadArgument;
+        if (!fService->claimOwner(this))
+            return kIOReturnExclusiveAccess;
         auto *out = static_cast<ItlP2PFrame *>(arguments->structureOutput);
         memset(out, 0, sizeof(*out));
         out->abi_version = ITL_P2P_ABI_VERSION;
