@@ -1236,8 +1236,8 @@ static uint32_t p2pRxMgmtHead = 0, p2pRxMgmtTail = 0, p2pRxMgmtQueued = 0;
 static struct ItlP2PFrame *p2pRxDataRing = nullptr;
 static uint32_t p2pRxDataHead = 0, p2pRxDataTail = 0, p2pRxDataQueued = 0;
 static uint8_t p2pRxLinear[ITL_P2P_MAX_FRAME_LEN];
-static uint64_t p2pRxPtkPn = 0;
-static bool p2pRxPtkPnValid = false;
+static uint64_t p2pRxPtkPn[17] = {};
+static uint32_t p2pRxPtkPnValidMask = 0;
 static uint64_t p2pRxGtkPn = 0;
 static bool p2pRxGtkPnValid = false;
 #include <AWDLTxBurst.hpp>
@@ -31370,8 +31370,8 @@ p2pTeardownLocked(struct iwx_softc *sc)
 
     p2pSharedPhy0 = false;
     p2pKeysMask = 0;
-    p2pRxPtkPn = 0;
-    p2pRxPtkPnValid = false;
+    memset(p2pRxPtkPn, 0, sizeof(p2pRxPtkPn));
+    p2pRxPtkPnValidMask = 0;
     p2pRxGtkPn = 0;
     p2pRxGtkPnValid = false;
     p2pChannel = 0;
@@ -31458,12 +31458,19 @@ p2pRxTap(struct iwx_softc *sc, mbuf_t m, uint8_t chanidx, int rssi, uint32_t rxP
                 (uint64_t(ccmp[5]) << 24) |
                 (uint64_t(ccmp[6]) << 32) |
                 (uint64_t(ccmp[7]) << 40);
-            uint64_t &lastPn = isMcast ? p2pRxGtkPn : p2pRxPtkPn;
-            bool &pnValid = isMcast ? p2pRxGtkPnValid : p2pRxPtkPnValid;
-            if (pnValid && pn <= lastPn)
-                return true;
-            lastPn = pn;
-            pnValid = true;
+            if (isMcast) {
+                if (p2pRxGtkPnValid && pn <= p2pRxGtkPn)
+                    return true;
+                p2pRxGtkPn = pn;
+                p2pRxGtkPnValid = true;
+            } else {
+                const uint8_t tid = ieee80211_has_qos(wh) ? (ieee80211_get_qos(wh) & IEEE80211_QOS_TID) : 16U;
+                const uint32_t tidBit = 1U << tid;
+                if ((p2pRxPtkPnValidMask & tidBit) != 0 && pn <= p2pRxPtkPn[tid])
+                    return true;
+                p2pRxPtkPn[tid] = pn;
+                p2pRxPtkPnValidMask |= tidBit;
+            }
             off += IEEE80211_CCMP_HDRLEN;
         }
         if (off + 8 > pktLen)
@@ -31488,6 +31495,12 @@ p2pRxTap(struct iwx_softc *sc, mbuf_t m, uint8_t chanidx, int rssi, uint32_t rxP
                 const uint16_t ipTot = static_cast<uint16_t>((uint16_t(payload[2]) << 8) | payload[3]);
                 if (ipTot >= 20 && uint32_t(ipTot) + 8U == payloadLen)
                     payloadLen = ipTot;
+            } else if (ethType == 0x86dd && payloadLen >= 40) {
+                const uint16_t ip6Pay = static_cast<uint16_t>((uint16_t(payload[4]) << 8) | payload[5]);
+                if (uint32_t(ip6Pay) + 40U + 8U == payloadLen)
+                    payloadLen = uint32_t(ip6Pay) + 40U;
+            } else if (ethType == 0x0806 && payloadLen == 28U + 8U) {
+                payloadLen = 28U;
             } else if (ethType == 0x888e && payloadLen >= 4) {
                 const uint16_t eapolBody = static_cast<uint16_t>((uint16_t(payload[2]) << 8) | payload[3]);
                 if (uint32_t(eapolBody) + 4U + 8U == payloadLen)
@@ -31998,8 +32011,8 @@ p2pInstallKey(const struct ItlP2PKeyRequest *req)
         p2pRxGtkPnValid = false;
     } else {
         p2pKeysMask |= 1U;
-        p2pRxPtkPn = 0;
-        p2pRxPtkPnValid = false;
+        memset(p2pRxPtkPn, 0, sizeof(p2pRxPtkPn));
+        p2pRxPtkPnValidMask = 0;
         p2pMode = kItlP2PModeClientConnected;
         // Mark MAC 3 as associated so firmware enables full P2P STA data path.
         struct iwx_mac_ctx_cmd mac;
