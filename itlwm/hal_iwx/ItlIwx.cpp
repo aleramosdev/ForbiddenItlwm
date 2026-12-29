@@ -17361,28 +17361,21 @@ iwx_tx_fill_cmd(struct iwx_softc *sc, struct iwx_node *in,
             (wh->i_fc[1] & IEEE80211_FC1_PROTECTED);
         *flags |= IWX_TX_FLAGS_CMD_RATE;
         if (p2pProtectedUnicastData) {
+            // Adapt across mandatory 1-stream HT Long-GI rates (universal across all 2.4/5 GHz sinks).
             unsigned mcs = 5;
-            bool useSgi = false;
-            if (p2pGoRssi >= 45) {
+            if (p2pGoRssi >= 45)
                 mcs = 7;
-                useSgi = true;
-            } else if (p2pGoRssi >= 38) {
+            else if (p2pGoRssi >= 38)
                 mcs = 6;
-            } else if (p2pGoRssi > 0 && p2pGoRssi < 28) {
+            else if (p2pGoRssi > 0 && p2pGoRssi < 28)
                 mcs = 3;
-            }
             const iwx_rate *htInfo = &iwx_rates[iwx_mcs2ridx[mcs]];
             uint32_t htFlags = iwx_get_tx_ant(sc, ni, htInfo, type, wh);
             const uint8_t htCmdVer = iwx_lookup_cmd_ver(sc, IWX_LONG_GROUP, IWX_TX_CMD);
-            if (htCmdVer > 8 && htCmdVer != IWX_FW_CMD_VER_UNKNOWN) {
+            if (htCmdVer > 8 && htCmdVer != IWX_FW_CMD_VER_UNKNOWN)
                 htFlags |= IWX_RATE_MCS_HT_MSK | uint32_t(mcs & IWX_RATE_HT_MCS_CODE_MSK);
-                if (useSgi)
-                    htFlags |= IWX_RATE_MCS_SGI_MSK;
-            } else {
+            else
                 htFlags |= IWX_RATE_MCS_HT_MSK_V1 | uint32_t(mcs);
-                if (useSgi)
-                    htFlags |= IWX_RATE_MCS_SGI_MSK_V1;
-            }
             *rate_n_flags = htole32(htFlags);
             return htInfo;
         }
