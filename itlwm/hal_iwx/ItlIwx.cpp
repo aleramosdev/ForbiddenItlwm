@@ -1227,6 +1227,7 @@ static bool p2pStaAdded = false;
 static bool p2pTxSending = false;
 static uint32_t p2pMode = kItlP2PModeIdle;
 static uint32_t p2pChannel = 0;
+static int p2pGoRssi = 0;
 static uint32_t p2pKeysMask = 0;
 static uint32_t p2pFwLastErr = 0;
 static uint8_t p2pMacAddr[6] = {};
@@ -17360,14 +17361,28 @@ iwx_tx_fill_cmd(struct iwx_softc *sc, struct iwx_node *in,
             (wh->i_fc[1] & IEEE80211_FC1_PROTECTED);
         *flags |= IWX_TX_FLAGS_CMD_RATE;
         if (p2pProtectedUnicastData) {
-            const unsigned mcs = 5;
+            unsigned mcs = 5;
+            bool useSgi = false;
+            if (p2pGoRssi >= 45) {
+                mcs = 7;
+                useSgi = true;
+            } else if (p2pGoRssi >= 38) {
+                mcs = 6;
+            } else if (p2pGoRssi > 0 && p2pGoRssi < 28) {
+                mcs = 3;
+            }
             const iwx_rate *htInfo = &iwx_rates[iwx_mcs2ridx[mcs]];
             uint32_t htFlags = iwx_get_tx_ant(sc, ni, htInfo, type, wh);
             const uint8_t htCmdVer = iwx_lookup_cmd_ver(sc, IWX_LONG_GROUP, IWX_TX_CMD);
-            if (htCmdVer > 8 && htCmdVer != IWX_FW_CMD_VER_UNKNOWN)
+            if (htCmdVer > 8 && htCmdVer != IWX_FW_CMD_VER_UNKNOWN) {
                 htFlags |= IWX_RATE_MCS_HT_MSK | uint32_t(mcs & IWX_RATE_HT_MCS_CODE_MSK);
-            else
+                if (useSgi)
+                    htFlags |= IWX_RATE_MCS_SGI_MSK;
+            } else {
                 htFlags |= IWX_RATE_MCS_HT_MSK_V1 | uint32_t(mcs);
+                if (useSgi)
+                    htFlags |= IWX_RATE_MCS_SGI_MSK_V1;
+            }
             *rate_n_flags = htole32(htFlags);
             return htInfo;
         }
@@ -31396,6 +31411,7 @@ p2pTeardownLocked(struct iwx_softc *sc)
     p2pRxGtkPn = 0;
     p2pRxGtkPnValid = false;
     p2pChannel = 0;
+    p2pGoRssi = 0;
     p2pMode = kItlP2PModeIdle;
     memset(p2pGoBssid, 0, sizeof(p2pGoBssid));
     p2pRingsFreeLocked();
@@ -31451,6 +31467,8 @@ p2pRxTap(struct iwx_softc *sc, mbuf_t m, uint8_t chanidx, int rssi, uint32_t rxP
             return false;
         if (!IEEE80211_ADDR_EQ(wh->i_addr2, p2pGoBssid))
             return false;
+        if (rssi > 0)
+            p2pGoRssi = p2pGoRssi ? ((p2pGoRssi * 3 + rssi) / 4) : rssi;
         const bool toUs = IEEE80211_ADDR_EQ(wh->i_addr1, p2pMacAddr);
         const bool isMcast = IEEE80211_IS_MULTICAST(wh->i_addr1);
         if (!toUs && !isMcast)
@@ -31806,6 +31824,31 @@ p2pSetMode(const struct ItlP2PModeRequest *req, struct ItlP2PStatus *out)
     return kIOReturnSuccess;
 }
 
+static void p2pFillStaMacParams(struct iwx_mac_ctx_cmd *cmd, uint32_t chanNum)
+{
+    cmd->cck_rates = (chanNum > 0 && chanNum <= 14U) ? htole32(0x0f) : 0;
+    cmd->ofdm_rates = htole32(0x15);
+    cmd->short_slot = htole32(IWX_MAC_FLG_SHORT_SLOT);
+
+    // Standard WMM EDCA parameters (BE, BK, VI, VO) so firmware doesn't run with all-zero AC/FIFO masks.
+    static const struct { uint16_t cwMin, cwMax, txop; uint8_t aifsn; } kWmm[EDCA_NUM_AC] = {
+        { 15, 1023,    0, 3 }, // EDCA_AC_BE
+        { 15, 1023,    0, 7 }, // EDCA_AC_BK
+        {  7,   15, 3008, 2 }, // EDCA_AC_VI
+        {  3,    7, 1504, 2 }, // EDCA_AC_VO
+    };
+    for (int i = 0; i < EDCA_NUM_AC; i++) {
+        int txf = iwx_ac_to_tx_fifo[i];
+        uint8_t ucodeAc = iwx_mvm_mac80211_ac_to_ucode_ac(static_cast<enum ieee80211_edca_ac>(i));
+        cmd->ac[ucodeAc].cw_min = htole16(kWmm[i].cwMin);
+        cmd->ac[ucodeAc].cw_max = htole16(kWmm[i].cwMax);
+        cmd->ac[ucodeAc].aifsn = kWmm[i].aifsn;
+        cmd->ac[ucodeAc].fifos_mask = static_cast<uint8_t>(1U << txf);
+        cmd->ac[ucodeAc].edca_txop = htole16(kWmm[i].txop);
+    }
+    cmd->qos_flags = htole32(IWX_MAC_QOS_FLG_UPDATE_EDCA | IWX_MAC_QOS_FLG_TGN);
+}
+
 IOReturn ItlIwx::
 p2pConnectGO(const struct ItlP2PConnectGORequest *req)
 {
@@ -31884,8 +31927,7 @@ p2pConnectGO(const struct ItlP2PConnectGORequest *req)
     mac.tsf_id = htole32(IWX_TSF_ID_B);
     IEEE80211_ADDR_COPY(mac.node_addr, p2pMacAddr);
     IEEE80211_ADDR_COPY(mac.bssid_addr, req->go_bssid);
-    mac.cck_rates = IEEE80211_IS_CHAN_2GHZ(target) ? htole32(0x0f) : 0;
-    mac.ofdm_rates = htole32(0x15);
+    p2pFillStaMacParams(&mac, chanNum);
     mac.filter_flags = htole32(IWX_MAC_FILTER_IN_CONTROL_AND_MGMT |
                                IWX_MAC_FILTER_ACCEPT_GRP |
                                IWX_MAC_FILTER_IN_BEACON);
@@ -32065,8 +32107,7 @@ p2pInstallKey(const struct ItlP2PKeyRequest *req)
         mac.tsf_id = htole32(IWX_TSF_ID_B);
         IEEE80211_ADDR_COPY(mac.node_addr, p2pMacAddr);
         IEEE80211_ADDR_COPY(mac.bssid_addr, p2pGoBssid);
-        mac.cck_rates = htole32(0x0f);
-        mac.ofdm_rates = htole32(0x15);
+        p2pFillStaMacParams(&mac, p2pChannel);
         mac.filter_flags = htole32(IWX_MAC_FILTER_IN_CONTROL_AND_MGMT |
                                    IWX_MAC_FILTER_ACCEPT_GRP);
         mac.sta.is_assoc = htole32(1);
